@@ -2,8 +2,12 @@
   "name": "orby-mobile",
   "version": "1.0.0",
   "main": "expo-router/entry",
+  "engines": {
+    "node": ">=22.18"
+  },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.14",
+    "@react-native-async-storage/async-storage": "2.2.0",
     "expo": "~58.1.1",
     "expo-constants": "~58.0.12",
     "expo-linking": "~58.0.17",
@@ -27,11 +31,13 @@
   },
   "scripts": {
     "start": "expo start",
+    "start:demo": "node scripts/start-demo.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "node --no-warnings --test \"test/*.test.ts\""
   },
   "private": true
 }

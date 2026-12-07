@@ -1,11 +1,11 @@
 // mobile/src/app/(tabs)/friends.tsx
 // Friends tab: search, requests, friends and location sharing.
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { Switch, Text, View } from 'react-native';
 import { Avatar, Banner, Button, Card, Empty, ErrorText, Field, FriendProgress, SectionTitle, Screen, Title, styles } from '../../components/ui';
 import { api } from '../../lib/api';
 import { confirm } from '../../lib/confirm';
+import { useLiveReload } from '../../lib/realtime';
 import { useAsync, useSession } from '../../lib/session';
 import { colors } from '../../lib/theme';
 import type { PublicProfile, SearchResult } from '../../lib/types';
@@ -13,13 +13,14 @@ import type { PublicProfile, SearchResult } from '../../lib/types';
 // Friends screen.
 export default function Friends() {
   const { me, refreshMe } = useSession();
-  const { data, error, reload } = useAsync(() => api.friends(), []);
+  // Reloads each time the tab is shown.
+  const { data, error, reload } = useAsync(() => api.friends(), [], { onFocus: true });
+  // Live hint (new request, accepted, removed, blocked): reload, one request at a time.
+  useLiveReload(reload, (e) => e.friends);
   const [q, setQ] = useState('');
   const [results, setResults] = useState<SearchResult[] | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Reload when the tab is shown.
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
 
   // Runs an action, then reloads lists, my info and search results.
   const run = async (fn: () => Promise<unknown>) => {
@@ -107,6 +108,9 @@ export default function Friends() {
               <Text style={styles.hint}>{f.interests.join(', ') || 'No interests yet'}</Text>
             </View>
             <Button small variant="ghost" label="Remove" onPress={() => removeFriend(f)} />
+            <Button small variant="ghost" label="Block" onPress={async () => {
+              if (await confirm(`Block ${f.nickname}?`, 'You will no longer see each other or each other\'s activities. This also removes the friendship.', 'Block')) run(() => api.block(f.uid));
+            }} />
           </View>
           <View style={[styles.row, { marginTop: 8, justifyContent: 'space-between' }]}>
             <Text style={styles.hint}>Share my live location with {f.nickname}</Text>

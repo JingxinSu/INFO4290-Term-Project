@@ -5,10 +5,13 @@ import { canSeeExactLocation, detailDecision, discoveryDecision, joinDecision, j
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { approximate, distanceKm, isValidLatLng } from '../lib/geo.js';
 import { optionalString, requireEnum, requireInt, requireString } from '../lib/validate.js';
-import { discoveryStateFor, getBlockedSet, getFriendIds, isAdmin, isBlockedEither, loadUser, publicProfile } from './social.js';
+import { getBlockedSet, getFriendCount, getFriendIds, isAdmin, isBlockedEither, loadUser, publicProfile } from './social.js';
 
 // Statuses that can still appear in the feed.
 const LIVE_STATUSES = [ACTIVITY_STATUS.OPEN, ACTIVITY_STATUS.FULL];
+
+// Longest allowed activity, in minutes (also checked in createActivity).
+const MAX_DURATION_MIN = 720;
 
 // Map of docs by id (missing docs are skipped).
 const byId = (docs) => new Map(docs.filter(Boolean).map((d) => [d.id, d]));
@@ -16,8 +19,8 @@ const byId = (docs) => new Map(docs.filter(Boolean).map((d) => [d.id, d]));
 // Full when the count reaches capacity, otherwise open.
 const statusFor = (count, capacity) => (count >= capacity ? ACTIVITY_STATUS.FULL : ACTIVITY_STATUS.OPEN);
 
-// Facts about the viewer, loaded once per request.
-async function viewerContext(store, uid) {
+// Facts about the viewer, loaded once per request (also used by the real-time hub).
+export async function viewerContext(store, uid) {
   const { user, priv } = await loadUser(store, uid);
   const [friendIds, blocked, joined, admin, location] = await Promise.all([
     getFriendIds(store, uid),
@@ -39,12 +42,38 @@ async function viewerContext(store, uid) {
   };
 }
 
+// The organizer's Open to New People state matters only for a stranger's Public activity.
+const needsOwnerState = (vc, activity) =>
+  activity.visibility === VISIBILITY.PUBLIC && activity.ownerId !== vc.uid
+  && !vc.friends.has(activity.ownerId) && !vc.blocked.has(activity.ownerId);
+
+// Starts loading the Open to New People state of these organizers, all at once.
+// owners: user docs already loaded by the caller (saves reading them again).
+function loadOwnerStates(store, vc, ownerIds, owners) {
+  const ids = [...ownerIds].filter((id) => !vc.ownerStates.has(id));
+  if (ids.length === 0) return;
+  // Load the missing owners once; other callers share it.
+  const batch = (async () => {
+    const [privs, counts, users] = await Promise.all([
+      store.getMany(C.privateProfiles, ids),
+      Promise.all(ids.map((id) => getFriendCount(store, id))),
+      owners ? ids.map((id) => owners.get(id)) : store.getMany(C.users, ids),
+    ]);
+    return new Map(ids.map((id, i) => [id, strangerDiscoveryState({
+      // A missing organizer counts as having no friends (never discoverable).
+      friendCount: users[i] ? counts[i] : 0,
+      openToNewPeople: privs[i]?.openToNewPeople,
+      restricted: !!users[i]?.restricted,
+    })]));
+  })().catch(() => new Map());
+  for (const id of ids) vc.ownerStates.set(id, batch.then((m) => m.get(id) ?? strangerDiscoveryState({ friendCount: 0 })));
+}
+
 // Everything the rules need to decide about one activity.
-async function decisionCtx(store, vc, activity, origin) {
+export async function decisionCtx(store, vc, activity, origin) {
   const { ownerId } = activity;
-  if (ownerId !== vc.uid && !vc.ownerStates.has(ownerId)) {
-    vc.ownerStates.set(ownerId, discoveryStateFor(store, ownerId).catch(() => strangerDiscoveryState({ friendCount: 0 })));
-  }
+  const needed = needsOwnerState(vc, activity);
+  if (needed) loadOwnerStates(store, vc, [ownerId]);
   return {
     viewerId: vc.uid,
     isAdmin: vc.admin,
@@ -53,7 +82,8 @@ async function decisionCtx(store, vc, activity, origin) {
     isParticipant: vc.joined.has(activity.id),
     viewerState: vc.state,
     viewerRestricted: !!vc.user.restricted,
-    ownerState: ownerId === vc.uid ? vc.state : await vc.ownerStates.get(ownerId),
+    // Not needed (own, friend or Friends Only activity): the rules never read it.
+    ownerState: ownerId === vc.uid ? vc.state : needed ? await vc.ownerStates.get(ownerId) : null,
     distanceKm: origin ? distanceKm(origin, activity.approxLocation) : null,
   };
 }
@@ -87,13 +117,17 @@ function summarize(activity, owner, ctx, via) {
   };
 }
 
-// Simple ranking: interests, friends, distance, start time.
-function score(summary, interests) {
+// Ranking penalty by status: joinable first, Full and Closed last.
+const STATE_PENALTY = { open: 0, ask: 0.5, full: 3, closed: 3 };
+
+// Simple ranking score (higher first): interests, friends, distance, start time, status.
+export function rankScore(summary, interests) {
   const hours = (new Date(summary.startTime).getTime() - Date.now()) / 3_600_000;
   return (interests.includes(summary.category) ? 2 : 0)
     + (summary.via === 'friend' ? 1.5 : 0)
     - (summary.distanceKm ?? 2) * 0.3
-    - Math.max(0, hours) * 0.02;
+    - Math.max(0, hours) * 0.02
+    - (STATE_PENALTY[summary.joinState] ?? 0);
 }
 
 // Map and list feed, filtered on the server.
@@ -106,9 +140,14 @@ export async function listActivities(store, uid, { mode = 'friends', category, l
   const point = { lat: Number(lat), lng: Number(lng) };
   const origin = isValidLatLng(point) ? point : vc.location;
 
-  const candidates = (await store.query(C.activities, [['status', 'in', LIVE_STATUSES]]))
-    .filter((a) => !category || a.category === category);
+  // Only activities that can still be running: started at most 12 h ago (the longest duration).
+  // Old ones are never read again, so the cost does not grow as past activities pile up.
+  const since = new Date(Date.now() - MAX_DURATION_MIN * 60_000).toISOString();
+  const candidates = (await store.query(C.activities, [['startTime', '>=', since]]))
+    .filter((a) => LIVE_STATUSES.includes(a.status) && (!category || a.category === category));
   const owners = byId(await store.getMany(C.users, [...new Set(candidates.map((a) => a.ownerId))]));
+  // Load every organizer state the rules will need in parallel, not one by one.
+  loadOwnerStates(store, vc, new Set(candidates.filter((a) => needsOwnerState(vc, a)).map((a) => a.ownerId)), owners);
 
   const results = [];
   for (const activity of candidates) {
@@ -122,7 +161,7 @@ export async function listActivities(store, uid, { mode = 'friends', category, l
   }
 
   const interests = vc.user.interests ?? [];
-  if (explore) results.sort((a, b) => score(b, interests) - score(a, interests));
+  if (explore) results.sort((a, b) => rankScore(b, interests) - rankScore(a, interests));
   else results.sort((a, b) => a.startTime.localeCompare(b.startTime));
 
   return { mode, discovery: vc.state, exploreLocked: explore && !vc.state.active, activities: results };
@@ -133,15 +172,18 @@ export async function myActivities(store, uid) {
   const vc = await viewerContext(store, uid);
   const created = await store.query(C.activities, [['ownerId', '==', uid]]);
   const createdIds = new Set(created.map((a) => a.id));
+  // Activities I joined (not my own), without hidden ones.
   const joined = (await store.getMany(C.activities, [...vc.joined].filter((id) => !createdIds.has(id))))
     .filter((a) => a && !a.hidden);
   const owners = byId(await store.getMany(C.users, [...new Set([...created, ...joined].map((a) => a.ownerId))]));
   const pending = await store.query(C.joinRequests, [['ownerId', '==', uid], ['status', '==', 'pending']]);
 
+  // One card, with my pending requests count.
   const view = async (a) => ({
     ...summarize(a, owners.get(a.ownerId), await decisionCtx(store, vc, a, null), a.ownerId === uid ? 'owner' : 'participant'),
     pendingRequestCount: pending.filter((r) => r.activityId === a.id).length,
   });
+  // Sort: latest start first.
   const newestFirst = (a, b) => b.startTime.localeCompare(a.startTime);
   return {
     created: (await Promise.all(created.map(view))).sort(newestFirst),
@@ -221,7 +263,7 @@ export async function createActivity(store, uid, body) {
     category: requireEnum(body.category, 'category', CATEGORIES),
     description: optionalString(body.description, 'description', { max: 500 }) ?? '',
     startTime: parseStart(body.startTime),
-    durationMinutes: requireInt(body.durationMinutes ?? 60, 'durationMinutes', { min: 15, max: 720 }),
+    durationMinutes: requireInt(body.durationMinutes ?? 60, 'durationMinutes', { min: 15, max: MAX_DURATION_MIN }),
     approxLocation: approximate(location),
     areaName: requireString(body.areaName, 'areaName', { min: 2, max: 60 }),
     radiusKm: requireInt(body.radiusKm ?? 5, 'radiusKm', { min: 1, max: 50 }),

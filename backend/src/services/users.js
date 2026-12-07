@@ -1,7 +1,7 @@
 // backend/src/services/users.js
 // Profiles, privacy settings and user search.
 import { C } from '../domain/constants.js';
-import { badRequest, forbidden, notFound } from '../lib/errors.js';
+import { HttpError, badRequest, forbidden, notFound } from '../lib/errors.js';
 import { optionalString, requireString, stringArray } from '../lib/validate.js';
 import { discoveryStateFor, getBlockedSet, getFriendIds, isAdmin, loadUser, publicProfile } from './social.js';
 
@@ -9,33 +9,64 @@ import { discoveryStateFor, getBlockedSet, getFriendIds, isAdmin, loadUser, publ
 const AVATARS = [0x1f98a, 0x1f43c, 0x1f428, 0x1f42f, 0x1f981, 0x1f438, 0x1f435, 0x1f427, 0x1f989, 0x1f419, 0x1f433, 0x1f984]
   .map((cp) => String.fromCodePoint(cp));
 
-// Creates the public profile and private settings for a new user.
-export async function createProfile(store, uid, { nickname, email, avatar, interests }) {
-  const now = new Date().toISOString();
-  await store.set(C.users, uid, {
-    nickname: requireString(nickname, 'nickname', { max: 30 }),
-    avatar: avatar ?? AVATARS[Math.floor(Math.random() * AVATARS.length)],
-    interests: stringArray(interests, 'interests') ?? [],
-    bio: '',
-    restricted: false,
-    createdAt: now,
-  });
-  await store.set(C.privateProfiles, uid, {
-    email: email ?? null,
-    availability: '',
-    openToNewPeople: false,
-    locationSharingEnabled: false,
-    onboarded: false,
-    strangerSuspendedAt: null,
-    createdAt: now,
-  });
+// The two documents of a new user: public profile and private settings.
+function newProfileDocs({ nickname, email, avatar, interests }, now) {
+  return {
+    user: {
+      nickname: requireString(nickname, 'nickname', { max: 30 }),
+      avatar: avatar ?? AVATARS[Math.floor(Math.random() * AVATARS.length)],
+      interests: stringArray(interests, 'interests') ?? [],
+      bio: '',
+      restricted: false,
+      createdAt: now,
+    },
+    priv: {
+      email: email ?? null,
+      availability: '',
+      openToNewPeople: false,
+      locationSharingEnabled: false,
+      onboarded: false,
+      strangerSuspendedAt: null,
+      createdAt: now,
+    },
+  };
 }
 
-// Creates the profile on first sign-in.
+// Saves a new profile (seed data and demo login).
+export async function createProfile(store, uid, fields) {
+  const { user, priv } = newProfileDocs(fields, new Date().toISOString());
+  await store.set(C.users, uid, user);
+  await store.set(C.privateProfiles, uid, priv);
+}
+
+// Firestore errors where nothing was saved (quota, key, bad data...).
+// Others (timeout, lost connection) are unsure: the save may have happened.
+const REFUSED = [3, 7, 8, 9, 10, 16];
+
+// Makes my profile on first sign-in. Safe to repeat: adds only missing documents.
+// On failure that surely saved nothing, sets err.profileWritten = false.
 export async function bootstrap(store, uid, email, body) {
-  const existing = await store.get(C.users, uid);
-  if (!existing) await createProfile(store, uid, { nickname: body.nickname ?? (email?.split('@')[0] || 'Orby user'), email });
-  return getMe(store, uid);
+  let created;
+  try {
+    const nickname = body.nickname == null ? defaultNickname(email) : body.nickname;
+    const docs = newProfileDocs({ nickname, email }, new Date().toISOString());
+    created = await store.runTransaction(async (tx) => {
+      const user = await tx.get(C.users, uid);
+      const priv = await tx.get(C.privateProfiles, uid);
+      if (!user) tx.set(C.users, uid, docs.user);
+      if (!priv) tx.set(C.privateProfiles, uid, docs.priv);
+      return !user;
+    });
+  } catch (e) {
+    if (e instanceof HttpError || REFUSED.includes(e?.code)) e.profileWritten = false;
+    throw e;
+  }
+  return { ...(await getMe(store, uid)), created };
+}
+
+// Nickname from the email: the part before @, max 30 characters.
+function defaultNickname(email) {
+  return (email?.split('@')[0] || 'Orby user').slice(0, 30);
 }
 
 // Everything the app needs about the signed-in user.
@@ -115,6 +146,7 @@ export async function searchUsers(store, uid, q) {
     ...outgoing.map((r) => [r.toUid, 'requested']),
     ...friendIds.map((id) => [id, 'friend']),
   ]);
+  // Exact email, or part of the nickname.
   const matches = (u) => emailMatches.has(u.id) || u.nickname.toLowerCase().includes(term);
   return all
     .filter((u) => u.id !== uid && !blocked.has(u.id) && matches(u))

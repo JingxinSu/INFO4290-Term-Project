@@ -29,10 +29,12 @@ export function pickPrimary(activities: ActivitySummary[], now = Date.now()) {
   // Lower rank first: live counts more than joinable.
   const rank = (a: ActivitySummary) =>
     (isHappeningNow(a.startTime, a.durationMinutes, now) ? 0 : 2) + (JOINABLE.has(a.joinState) ? 0 : 1);
+  // Start time in ms.
   const start = (a: ActivitySummary) => new Date(a.startTime).getTime();
   return [...activities].sort((x, y) => rank(x) - rank(y) || start(x) - start(y));
 }
 
+// Turns activities and friends into map markers.
 export function buildMapItems({ activities, friends, me, mode }: {
   activities: ActivitySummary[]; friends: FriendLocation[]; me: Me | null; mode: 'friends' | 'explore';
 }): MapItem[] {
@@ -132,6 +134,7 @@ export function layoutItems(items: MapItem[], zoom: number): PlacedItem[] {
   // Boxes already used: every avatar, then each label as it is placed.
   type Rect = { x: number; y: number; w: number; h: number };
   type Label = { level: DetailLevel; side: LabelSide };
+  // True if two boxes overlap.
   const hit = (r: Rect, s: Rect) => r.x < s.x + s.w && s.x < r.x + r.w && r.y < s.y + s.h && s.y < r.y + r.h;
   const taken: Rect[] = pts.filter((p) => p.item.kind !== 'pin').map((p) => ({ x: p.x - AVATAR_R, y: p.y - AVATAR_R, w: AVATAR_R * 2, h: AVATAR_R * 2 }));
   const base = baseLevel(zoom);
@@ -141,6 +144,7 @@ export function layoutItems(items: MapItem[], zoom: number): PlacedItem[] {
   // First label that fits: biggest size first, right side first.
   const placeLabel = (p: (typeof pts)[number]): Label => {
     if (p.item.kind === 'me' || p.item.kind === 'pin' || base === 'dot') return NO_LABEL;
+    // True for this marker's own avatar box.
     const isOwnAvatar = (t: Rect) => t.x === p.x - AVATAR_R && t.y === p.y - AVATAR_R;
     for (const level of sizes) {
       const { w, h } = LABEL[level];

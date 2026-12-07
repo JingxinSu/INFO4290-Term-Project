@@ -39,6 +39,7 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
 // Button with variants and a loading state.
 type ButtonProps = { label: string; onPress?: () => void; variant?: 'primary' | 'secondary' | 'ghost' | 'danger'; loading?: boolean; disabled?: boolean; small?: boolean; style?: StyleProp<ViewStyle> };
 
+// Button with a few styles.
 export function Button({ label, onPress, variant = 'primary', loading, disabled, small, style }: ButtonProps) {
   const palette = {
     primary: { bg: colors.primary, fg: '#fff' },
@@ -126,7 +127,9 @@ export function Field(props: TextInputProps & { label: string }) {
 
 // Empty, loading and error states.
 export const Empty = ({ text }: { text: string }) => <Text style={[styles.muted, { textAlign: 'center', paddingVertical: 24 }]}>{text}</Text>;
+// Spinner.
 export const Loading = () => <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />;
+// Red message, or nothing.
 export const ErrorText = ({ text }: { text: string | null }) => (text ? <Banner tone="danger">{text}</Banner> : null);
 
 // Shared styles.

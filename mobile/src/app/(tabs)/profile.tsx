@@ -1,25 +1,36 @@
 // mobile/src/app/(tabs)/profile.tsx
 // Profile tab: privacy, location, interests, blocks and sign out.
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Avatar, Banner, Button, Card, Chip, ErrorText, Field, FriendProgress, SectionTitle, Screen, ToggleRow, styles } from '../../components/ui';
 import { api } from '../../lib/api';
 import { currentPosition, requestDeviceLocation } from '../../lib/location';
+import { useLiveReload } from '../../lib/realtime';
 import { useAsync, useSession } from '../../lib/session';
 import { CATEGORIES, colors } from '../../lib/theme';
 import type { Me } from '../../lib/types';
 
 // Profile screen.
 export default function Profile() {
-  const { me, setMe, refreshMe, signOut, authMode } = useSession();
-  const blocks = useAsync(() => api.blocks(), []);
+  const { me, setMe, refreshMe, signOut, authMode, status } = useSession();
+  // Blocked list, reloaded each time the tab is shown.
+  const blocks = useAsync(() => api.blocks(), [], { onFocus: true });
   const [availability, setAvailability] = useState(me?.privacy.availability ?? '');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
-  // Reload when the tab is shown.
-  useFocusEffect(useCallback(() => { refreshMe(); blocks.reload(); }, [refreshMe, blocks.reload]));
+  // Keep the field in step when my info arrives later (e.g. after a page reload).
+  useEffect(() => { setAvailability(me?.privacy.availability ?? ''); }, [me?.privacy.availability]);
+
+  // Reload when the tab is shown (once the saved login is restored).
+  useFocusEffect(useCallback(() => {
+    if (status !== 'signedIn') return;
+    refreshMe();
+  }, [status, refreshMe]));
+
+  // Live hint: friend count or moderation may have changed the Open to New People state.
+  useLiveReload(refreshMe, (e) => e.friends);
 
   // Nothing to show until the user is loaded.
   if (!me) return null;

@@ -50,7 +50,7 @@ export function discoveryDecision(activity, ctx, now = Date.now()) {
   if (activity.visibility !== VISIBILITY.PUBLIC) return deny('friends_only');
   if (ctx.viewerRestricted) return deny('viewer_restricted');
   if (!ctx.viewerState.active) return deny('viewer_not_open');
-  if (!ctx.ownerState.active) return deny('owner_not_open');
+  if (!ctx.ownerState?.active) return deny('owner_not_open');
   if (ctx.distanceKm != null && ctx.distanceKm > (activity.radiusKm ?? 5)) return deny('out_of_radius');
   return { visible: true, via: 'stranger', reason: null };
 }

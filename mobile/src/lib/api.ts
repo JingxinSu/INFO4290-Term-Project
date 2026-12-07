@@ -20,14 +20,19 @@ export const API_URL = resolveBaseUrl();
 
 // Error with the HTTP status and the server's error code.
 export class ApiError extends Error {
+  // false = the failed sign-up saved nothing.
+  profileWritten?: boolean;
   constructor(public status: number, public code: string, message: string) {
     super(message);
   }
 }
 
-// How to get the current token (set by the session).
-let tokenProvider: () => Promise<string | null> = async () => null;
-export const setTokenProvider = (fn: () => Promise<string | null>) => { tokenProvider = fn; };
+// How to get the current token (set by the session). force: get a fresh one (Firebase only).
+let tokenProvider: (force?: boolean) => Promise<string | null> = async () => null;
+// Sets it.
+export const setTokenProvider = (fn: (force?: boolean) => Promise<string | null>) => { tokenProvider = fn; };
+// Current token, for the live-update stream (realtime.ts).
+export const getAuthToken = (force = false) => tokenProvider(force);
 
 // Sends a request with the token. Throws ApiError on failure.
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -43,7 +48,11 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new ApiError(0, 'network', `Cannot reach the Orby server at ${API_URL}. Is the backend running?`);
   }
   const json = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, json?.error?.code ?? 'error', json?.error?.message ?? `Request failed (${res.status})`);
+  if (!res.ok) {
+    const err = new ApiError(res.status, json?.error?.code ?? 'error', json?.error?.message ?? `Request failed (${res.status})`);
+    if (json?.error?.profileWritten === false) err.profileWritten = false;
+    throw err;
+  }
   return json as T;
 }
 
@@ -63,12 +72,17 @@ export type CreateActivityInput = {
 
 // One function per API route.
 export const api = {
+  // Which store and login the backend uses
+  health: () => request<{ ok: boolean; store: string; authMode: 'dev' | 'firebase' }>('GET', '/health'),
+  // Can the server create profiles now? (503 with the reason if not)
+  ready: () => request<{ ok: boolean; ready: boolean }>('GET', '/health/ready'),
   // Demo login (backend AUTH_MODE=dev)
   demoAccounts: () => request<DemoAccount[]>('GET', '/dev-auth/accounts'),
   devLogin: (email: string, nickname?: string) => request<{ uid: string; token: string; created: boolean }>('POST', '/dev-auth/login', { email, nickname }),
 
   // Profile and privacy
-  bootstrap: (nickname?: string) => request<Me>('POST', '/api/me/bootstrap', { nickname }),
+  // Makes my profile if missing (safe to repeat).
+  bootstrap: (nickname?: string) => request<Me & { created?: boolean }>('POST', '/api/me/bootstrap', { nickname }),
   me: () => request<Me>('GET', '/api/me'),
   updateProfile: (patch: Partial<{ nickname: string; avatar: string; bio: string; interests: string[] }>) => request<Me>('PATCH', '/api/me/profile', patch),
   updatePrivacy: (patch: Partial<{ availability: string; openToNewPeople: boolean; locationSharingEnabled: boolean; onboarded: boolean }>) =>

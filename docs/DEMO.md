@@ -1,10 +1,12 @@
-# Midterm demo script
+# Demo guide
 
-All data shown is **fixed demonstration data** seeded by `backend/src/seed/demoData.js`
-(memory store, resets when the API restarts).
+All data shown is **fixed demonstration data** from `backend/src/seed/demoData.js`. In Cloud
+Firebase it is stored in Firestore; in the Memory Store it is recreated on every restart.
 
-1. **Login** - start API (`npm start` in backend) and app (`npm run web` in mobile).
-   The login screen lists demo accounts. Sign in as **Maya**.
+1. **Login** - start the backend (`npm start` in backend/) and the app (`npm start` in mobile/).
+   Sign in as `maya@orby.demo` with the team's demonstration password.
+   Backup without Firebase: `npm run start:demo` in backend/ **and** in mobile/, then pick
+   **Maya** from the list of demonstration accounts.
 2. **Map Home (Friends)** - friend markers (Ava, Ben, Leo share location with Maya;
    Chloe has sharing OFF, Dev's location is stale, so they are not shown) and friends'
    activities. Tap a marker -> preview card -> details.
@@ -45,5 +47,38 @@ Sign in as **Maya**, Friends mode:
   Dev's ramen dinner (Closed), Maya's badminton (Ask, with Ava's pending request).
 - **Explore** shows only strangers' Public activities (Nora's walk). Sign in as Leo to show the
   locked state with 4/5 progress.
-- Approve Ava's request from My Activities -> Badminton: the count changes on the map too
-  (the map refreshes every 20 s and whenever it regains focus).
+- Approve Ava's request from My Activities -> Badminton: the count changes on the map too.
+  Other signed-in users see the change through live updates, without reloading.
+
+## Maintaining the demonstration data (Cloud Firebase)
+
+Activity times in the demonstration data are relative to when it was written, so they slowly go
+out of date. Run these commands only when the team agrees, from `backend/`, with `backend/.env`
+and the service account key in place. They use the real project and its daily quota, so they
+refuse to run without `-- --use-cloud-quota`.
+
+**Refresh (no deletion):**
+
+```bash
+npm run seed:firestore -- --use-cloud-quota
+```
+
+Writes the demonstration documents again (a few hundred writes) and updates the matching
+`<name>@orby.demo` Firebase accounts with `DEMO_PASSWORD`. Changes made to the demonstration
+users and activities are overwritten. Other users' data is not deleted.
+
+**Full reset (deletes data):**
+
+```bash
+npm run seed:firestore -- --reset --use-cloud-quota
+```
+
+> **Warning:** `--reset` deletes **every document in every Orby collection** of the project
+> before writing the demonstration data again. This includes the profiles, activities,
+> friendships, reports and audit log of **real users who registered themselves**, not only the
+> demonstration data. Firebase Authentication accounts are not deleted, so those users can still
+> sign in, but they start with an empty profile. It cannot be undone, and the deletes and reads
+> count toward the daily quota. Use it only when the project holds demonstration data alone, and
+> never as part of normal setup.
+
+Test collections with the `test_` and `perf_` prefixes are not affected by either command.

@@ -5,6 +5,7 @@ const EARTH_RADIUS_KM = 6371;
 // Distance in km between two points (haversine formula).
 export function distanceKm(a, b) {
   if (!a || !b) return null;
+  // Degrees to radians.
   const toRad = (d) => (d * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
   const dLng = toRad(b.lng - a.lng);

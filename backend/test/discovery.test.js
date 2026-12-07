@@ -7,7 +7,7 @@ import { ids, startTestServer } from './helpers.js';
 // One seeded server for all tests in this file.
 let t;
 before(async () => { t = await startTestServer(); });
-after(() => t.close());
+after(() => t?.close());
 
 test('requests without a token are rejected', async () => {
   assert.equal((await t.call(null, 'GET', '/api/me')).status, 401);

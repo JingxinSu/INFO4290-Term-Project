@@ -6,6 +6,19 @@ import { badRequest, forbidden } from '../lib/errors.js';
 import { distanceKm, isValidLatLng } from '../lib/geo.js';
 import { areFriends, getBlockedSet, getFriendIds, publicProfile } from './social.js';
 
+// Known places rarely change, so they are read from the database at most every 10 minutes.
+const PLACES_TTL_MS = 10 * 60_000;
+const placesCache = new WeakMap(); // store -> { at, places }
+
+// All known places, from the cache when fresh.
+async function knownPlaces(store) {
+  const hit = placesCache.get(store);
+  if (hit && Date.now() - hit.at < PLACES_TTL_MS) return hit.places;
+  const places = await store.query(C.places, []);
+  placesCache.set(store, { at: Date.now(), places });
+  return places;
+}
+
 // Closest known place (gym, library, cafe...) within its radius, or null.
 export function nearestPlace(places, point) {
   let best = null;
@@ -24,7 +37,7 @@ export function nearestPlace(places, point) {
 export async function updateMyLocation(store, uid, body) {
   const point = { lat: Number(body.lat), lng: Number(body.lng) };
   if (!isValidLatLng(point)) throw badRequest('invalid_location', 'lat/lng are invalid');
-  const [previous, places] = await Promise.all([store.get(C.locations, uid), store.query(C.places, [])]);
+  const [previous, places] = await Promise.all([store.get(C.locations, uid), knownPlaces(store)]);
   const now = new Date().toISOString();
   const place = nearestPlace(places, point);
   // Keep the arrival time while the user stays at the same place.
@@ -50,7 +63,7 @@ export async function friendLocations(store, uid) {
     store.getMany(C.privateProfiles, ids),
     store.getMany(C.locations, ids),
     store.getMany(C.locationShares, ids.map((id) => `${id}_${uid}`)),
-    store.query(C.places, []),
+    knownPlaces(store),
   ]);
   const placeById = new Map(places.map((p) => [p.id, p]));
   const now = Date.now();

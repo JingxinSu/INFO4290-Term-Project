@@ -15,6 +15,7 @@ function matches(doc, conditions) {
       case '!=': return actual !== value;
       case 'in': return value.includes(actual);
       case 'array-contains': return Array.isArray(actual) && actual.includes(value);
+      case '>=': return actual >= value;
       default: throw new Error(`Unsupported operator ${op}`);
     }
   });
@@ -61,6 +62,7 @@ export function createMemoryStore() {
     async delete(name, id) { col(name).delete(id); },
     async add(name, data) { const id = randomUUID(); write(name, id, data); return id; },
     async query(name, conditions) { return query(name, conditions); },
+    async count(name, conditions) { return query(name, conditions).length; },
     newId() { return randomUUID(); },
 
     // Runs fn with tx helpers. Writes wait until fn finishes.

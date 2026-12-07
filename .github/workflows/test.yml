@@ -1,0 +1,40 @@
+# .github/workflows/test.yml
+# Runs on every push and pull request: backend tests (memory store), the TypeScript
+# check of the app and the app's tests, on the minimum Node.js version (22.18). It never touches the real Firebase project:
+#  - no secrets or key files are given to this workflow,
+#  - TEST_STORE=memory forces the memory store,
+#  - the cloud scripts refuse to run when CI is set (see backend/src/lib/settings.js).
+#  - the Cloud Firebase server (`npm start`) also refuses to start when CI is set.
+name: Tests
+on: [push, pull_request]
+
+# Read-only token; nothing here needs more.
+permissions:
+  contents: read
+
+env:
+  TEST_STORE: memory
+  STORE: memory
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: backend } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.18', cache: npm, cache-dependency-path: backend/package-lock.json }
+      - run: npm ci
+      - run: npm test
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22.18', cache: npm, cache-dependency-path: mobile/package-lock.json }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # App logic tests (Node 22.18+ runs the TypeScript tests directly).
+      - run: npm test

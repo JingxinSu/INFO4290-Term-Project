@@ -1,17 +1,18 @@
 // mobile/src/app/login.tsx
-// Login: demo accounts or Firebase email sign-in.
+// Login and sign-up with Firebase. Demo accounts only in the demo build.
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Avatar, Banner, Button, Card, ErrorText, Field, SectionTitle, Screen, styles } from '../components/ui';
 import { API_URL, api } from '../lib/api';
+import { NICKNAME_MAX, PASSWORD_MIN, validateRegistration } from '../lib/registration';
 import { useSession } from '../lib/session';
 import { colors } from '../lib/theme';
 import type { DemoAccount } from '../lib/types';
 
 // Login screen.
 export default function Login() {
-  const { authMode, signInDemo, signInFirebase } = useSession();
+  const { authMode, status, problem, retry, signInDemo, signInFirebase } = useSession();
   const [accounts, setAccounts] = useState<DemoAccount[]>([]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,13 +21,18 @@ export default function Login() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  // Load demo accounts in dev mode.
+  // Load demo accounts (demo build only, once the server is confirmed to be in demo mode).
   useEffect(() => {
-    if (authMode === 'dev') api.demoAccounts().then(setAccounts).catch((e) => setError(e.message));
-  }, [authMode]);
+    if (authMode === 'dev' && status === 'signedOut') api.demoAccounts().then(setAccounts).catch((e) => setError(e.message));
+  }, [authMode, status]);
 
-  // Runs a sign-in, then goes to the start screen.
+  // True while signing in or up: extra taps are ignored.
+  const running = useRef(false);
+
+  // Runs a sign-in, then goes to the start screen (onboarding for a new account).
   const run = async (key: string, fn: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(key);
     setError(null);
     try {
@@ -35,8 +41,21 @@ export default function Login() {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      running.current = false;
       setBusy(null);
     }
+  };
+
+  // Checks the form, then signs in or up.
+  const submitFirebase = () => {
+    if (createAccount) {
+      const invalid = validateRegistration({ email, password, nickname });
+      if (invalid) { setError(invalid); return; }
+    } else if (!email.trim() || !password) {
+      setError('Enter your email and password.');
+      return;
+    }
+    run('fb', () => signInFirebase(email.trim(), password, createAccount, nickname.trim() || undefined));
   };
 
   return (
@@ -51,17 +70,24 @@ export default function Login() {
 
       <ErrorText text={error} />
 
-      {authMode === 'firebase' ? (
+      {status === 'unavailable' ? (
+        // Server not reachable, wrong mode, or app not set up: say so; nothing else to do here.
         <Card>
-          <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="you@school.ca" />
-          <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry placeholder="At least 6 characters" />
-          {createAccount ? <Field label="Nickname" value={nickname} onChangeText={setNickname} placeholder="What friends call you" /> : null}
-          <Button label={createAccount ? 'Create account' : 'Sign in'} loading={busy === 'fb'} onPress={() => run('fb', () => signInFirebase(email.trim(), password, createAccount, nickname.trim() || undefined))} />
-          <Button variant="ghost" label={createAccount ? 'I already have an account' : 'New here? Create an account'} onPress={() => setCreateAccount(!createAccount)} />
+          <Text style={[styles.body, { marginBottom: 6 }]}>Orby is not available right now</Text>
+          <Text style={[styles.hint, { marginBottom: 12 }]}>{problem}</Text>
+          <Button label="Try again" onPress={retry} />
+        </Card>
+      ) : status === 'loading' ? null : authMode === 'firebase' ? (
+        <Card>
+          <Field label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false} keyboardType="email-address" textContentType="emailAddress" editable={!busy} placeholder="you@school.ca" />
+          <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry textContentType={createAccount ? 'newPassword' : 'password'} editable={!busy} placeholder={`At least ${PASSWORD_MIN} characters`} />
+          {createAccount ? <Field label="Nickname" value={nickname} onChangeText={setNickname} maxLength={NICKNAME_MAX} editable={!busy} placeholder="What friends call you" /> : null}
+          <Button label={busy === 'fb' ? (createAccount ? 'Creating your account…' : 'Signing in…') : createAccount ? 'Create account' : 'Sign in'} loading={busy === 'fb'} onPress={submitFirebase} />
+          <Button variant="ghost" disabled={!!busy} label={createAccount ? 'I already have an account' : 'New here? Create an account'} onPress={() => { setCreateAccount(!createAccount); setError(null); }} />
         </Card>
       ) : (
         <>
-          <Banner tone="warn">Demo mode: password-less sign-in against the local API ({API_URL}). Accounts below are fixed demonstration data.</Banner>
+          <Banner tone="warn">Development demo mode: password-less sign-in against the local demo server ({API_URL}). Accounts below are fixed demonstration data.</Banner>
           <SectionTitle>Demo accounts</SectionTitle>
           {accounts.map((a) => (
             <Pressable key={a.uid} onPress={() => run(a.uid, () => signInDemo(a.email))} style={({ pressed }) => [styles.card, styles.row, { gap: 12, opacity: pressed || busy === a.uid ? 0.6 : 1, paddingVertical: 12 }]}>

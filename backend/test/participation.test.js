@@ -7,7 +7,7 @@ import { ids, startTestServer } from './helpers.js';
 // A fresh seeded server for each test.
 let t;
 beforeEach(async () => { if (t) await t.close(); t = await startTestServer(); });
-after(() => t.close());
+after(() => t?.close());
 
 test('two users racing for the last spot: exactly one succeeds', async () => {
   // act_coffee: capacity 2, chloe already in. Maya and Leo are both chloe friends.

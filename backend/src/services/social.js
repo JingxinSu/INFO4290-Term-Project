@@ -10,6 +10,11 @@ export async function getFriendIds(store, uid) {
   return [...new Set(rows.map((f) => f.users.find((u) => u !== uid)).filter(Boolean))];
 }
 
+// Number of confirmed friends (a count query: about 1 read instead of 1 per friend).
+export async function getFriendCount(store, uid) {
+  return store.count(C.friendships, [['users', 'array-contains', uid], ['status', '==', 'accepted']]);
+}
+
 // True if a and b are confirmed friends.
 export async function areFriends(store, a, b) {
   const f = await store.get(C.friendships, pairId(a, b));
@@ -47,9 +52,8 @@ export async function loadUser(store, uid) {
 // Open to New People state for one user.
 export async function discoveryStateFor(store, uid, loaded) {
   const { user, priv } = loaded ?? (await loadUser(store, uid));
-  const friendIds = await getFriendIds(store, uid);
   return strangerDiscoveryState({
-    friendCount: friendIds.length,
+    friendCount: await getFriendCount(store, uid),
     openToNewPeople: priv.openToNewPeople,
     restricted: !!user.restricted,
   });

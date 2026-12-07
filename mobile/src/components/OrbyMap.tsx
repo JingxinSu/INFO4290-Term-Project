@@ -100,6 +100,7 @@ export function OrbyMap({ center, items, zoom = 13, selectedKey, fitKey, onItemP
 
   // Track the zoom so labels can change.
   const onRegion = (r: Region) => setViewZoom(Math.log2((360 * (width / 256)) / r.longitudeDelta));
+  // Marker positions for this zoom.
   const placed = useMemo(() => layoutItems(items, viewZoom), [items, viewZoom]);
 
   return (

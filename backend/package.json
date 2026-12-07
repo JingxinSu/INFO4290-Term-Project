@@ -4,12 +4,28 @@
   "description": "Orby trusted backend: Express API enforcing friend, discovery, join/leave and moderation rules",
   "type": "module",
   "main": "src/index.js",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js",
+    "start:demo": "node src/index.js --demo",
+    "start:firebase": "node src/index.js",
+    "start:emulator": "npx -y firebase-tools@15.38.1 emulators:exec --config ../firebase.json --project demo-orby --only auth,firestore \"node src/seed/seedFirestore.js && node src/index.js\"",
+    "dev": "node --watch src/index.js --demo",
     "test": "node --test \"test/*.test.js\"",
-    "seed:firestore": "node src/seed/seedFirestore.js"
+    "test:emulator": "npx -y firebase-tools@15.38.1 emulators:exec --config ../firebase.json --project demo-orby --only auth,firestore \"node test/run-firestore.js\"",
+    "rules:emulator": "npx -y firebase-tools@15.38.1 emulators:exec --config ../firebase.json --project demo-orby --only auth,firestore \"node scripts/rules-check.js\"",
+    "e2e:emulator": "npx -y firebase-tools@15.38.1 emulators:exec --config ../firebase.json --project demo-orby --only auth,firestore \"node scripts/e2e-firebase.js\"",
+    "realtime:latency:emulator": "npx -y firebase-tools@15.38.1 emulators:exec --config ../firebase.json --project demo-orby --only auth,firestore \"node scripts/realtime-latency.js\"",
+    "emulators": "npx -y firebase-tools@15.38.1 emulators:start --config ../firebase.json --project demo-orby --only auth,firestore,ui",
+    "test:firestore": "node test/run-firestore.js",
+    "seed:firestore": "node src/seed/seedFirestore.js",
+    "perf:firestore": "node scripts/perf-feed.js",
+    "rules:check": "node scripts/rules-check.js",
+    "e2e:firebase": "node scripts/e2e-firebase.js",
+    "read-cost": "node scripts/read-cost.js",
+    "realtime:latency": "node scripts/realtime-latency.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

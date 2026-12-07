@@ -1,16 +1,17 @@
 // mobile/src/app/activity/[id].tsx
 // Activity details: info, organizer tools, join and safety.
 import { Stack, router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { JoinStateTag, VisibilityTag, ViaTag } from '../../components/ActivityCard';
 import { JoinControls } from '../../components/JoinControls';
 import { SpotsBar } from '../../components/MapSheet';
 import { OrbyMap } from '../../components/OrbyMap';
 import { Avatar, Banner, Button, Card, Chip, ErrorText, Loading, SectionTitle, Screen, styles } from '../../components/ui';
-import { api } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { confirm, notify } from '../../lib/confirm';
 import { formatWhen } from '../../lib/format';
+import { useLiveReload } from '../../lib/realtime';
 import { useAsync } from '../../lib/session';
 import { categoryIcon, categoryLabel, colors, joinStateMeta, viaColor } from '../../lib/theme';
 
@@ -20,10 +21,23 @@ const REASONS = ['spam', 'harassment', 'unsafe', 'inappropriate', 'fake', 'other
 // Activity details screen.
 export default function ActivityDetails() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data: a, error, loading, reload } = useAsync(() => api.activity(id), [id]);
+  const { data: a, error, loading, reload, setData } = useAsync(() => api.activity(id), [id]);
+  // True when a live update finds the activity is no longer visible (hidden, blocked, unfriended...).
+  const [gone, setGone] = useState(false);
+  // Reload on a live hint; a 404 means it was hidden or I lost access.
+  const liveLoad = useCallback(async () => {
+    try {
+      setData(await api.activity(id));
+      setGone(false);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) setGone(true);
+    }
+  }, [id, setData]);
+  useLiveReload(liveLoad, (e) => e.feed || e.activities.includes(id));
   const [busy, setBusy] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [reporting, setReporting] = useState(false);
+  // What is being reported: the activity, its organizer, or nothing.
+  const [reporting, setReporting] = useState<'activity' | 'user' | null>(null);
 
   // Runs an action, then reloads (or runs `after`).
   const act = async (key: string, fn: () => Promise<unknown>, after?: () => void) => {
@@ -40,6 +54,7 @@ export default function ActivityDetails() {
     }
   };
 
+  if (gone) return <Screen><Banner tone="info">This activity is no longer available.</Banner></Screen>;
   if (loading && !a) return <Screen><Loading /></Screen>;
   if (!a) return <Screen><ErrorText text={error ?? 'Activity not found'} /></Screen>;
 
@@ -139,18 +154,25 @@ export default function ActivityDetails() {
           <SectionTitle>Safety</SectionTitle>
           {reporting ? (
             <Card>
-              <Text style={[styles.body, { marginBottom: 8 }]}>Why are you reporting this?</Text>
+              <Text style={[styles.body, { marginBottom: 8 }]}>
+                {reporting === 'user' ? `Why are you reporting ${a.owner.nickname}?` : 'Why are you reporting this activity?'}
+              </Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
                 {REASONS.map((r) => (
-                  <Chip key={r} label={r} onPress={() => act('report', () => api.report('activity', a.id, r), () => { setReporting(false); notify('Report sent', 'Thanks. A moderator will review it.'); })} />
+                  <Chip key={r} label={r} onPress={() => act('report',
+                    () => (reporting === 'user' ? api.report('user', a.owner.uid, r) : api.report('activity', a.id, r)),
+                    () => { setReporting(null); notify('Report sent', 'Thanks. A moderator will review it.'); })} />
                 ))}
               </View>
-              <Button variant="ghost" small label="Never mind" onPress={() => setReporting(false)} />
+              <Button variant="ghost" small label="Never mind" onPress={() => setReporting(null)} />
             </Card>
           ) : (
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button variant="secondary" small label="Report activity" onPress={() => setReporting(true)} style={{ flex: 1 }} />
-              <Button variant="danger" small label={`Block ${a.owner.nickname}`} loading={busy === 'block'} style={{ flex: 1 }} onPress={async () => {
+            <View style={{ gap: 10 }}>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <Button variant="secondary" small label="Report activity" onPress={() => setReporting('activity')} style={{ flex: 1 }} />
+                <Button variant="secondary" small label={`Report ${a.owner.nickname}`} onPress={() => setReporting('user')} style={{ flex: 1 }} />
+              </View>
+              <Button variant="danger" small label={`Block ${a.owner.nickname}`} loading={busy === 'block'} onPress={async () => {
                 if (await confirm(`Block ${a.owner.nickname}?`, 'You will no longer see each other or each other\'s activities. This also removes the friendship.', 'Block')) {
                   act('block', () => api.block(a.owner.uid), () => router.back());
                 }

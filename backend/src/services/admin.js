@@ -54,7 +54,8 @@ export async function resolveReport(store, uid, reportId, body) {
   const status = action === 'dismiss' ? 'dismissed' : 'resolved';
   await store.update(C.reports, reportId, { status, resolution: { action, note, by: uid, at: new Date().toISOString() } });
   await audit(store, uid, `report.${action}`, { reportId, targetType: report.targetType, targetId: report.targetId });
-  return { id: reportId, status, action };
+  // target: lets the real-time hub tell affected users (admin-only response).
+  return { id: reportId, status, action, target: { type: report.targetType, id: report.targetId, ownerId: report.targetOwnerId } };
 }
 
 // Hides or shows an activity.

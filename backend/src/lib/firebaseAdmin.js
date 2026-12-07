@@ -2,6 +2,7 @@
 // Creates the Firebase Admin app once.
 let appPromise;
 
+// Returns the Firebase Admin app (made on first use).
 export function getFirebaseApp() {
   appPromise ??= (async () => {
     let admin;

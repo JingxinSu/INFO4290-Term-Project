@@ -35,6 +35,7 @@ export const CATEGORIES: { key: string; label: string; icon: string }[] = [
 
 // Icon and label for a category key.
 export const categoryIcon = (key: string) => CATEGORIES.find((c) => c.key === key)?.icon ?? '\u{2728}';
+// Category name for a key.
 export const categoryLabel = (key: string) => CATEGORIES.find((c) => c.key === key)?.label ?? key;
 
 // Colour by relation: own violet, friend mint, stranger coral.

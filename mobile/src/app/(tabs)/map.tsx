@@ -1,26 +1,31 @@
 // mobile/src/app/(tabs)/map.tsx
 // Map Home: map or list, Friends/Explore, filters and sheets.
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Alert, AppState, Linking, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActivityCard } from '../../components/ActivityCard';
 import { HostSheet, PresenceSheet } from '../../components/MapSheet';
 import { OrbyMap } from '../../components/OrbyMap';
 import { Banner, Chip, Empty, ErrorText, FriendProgress, styles } from '../../components/ui';
 import { api } from '../../lib/api';
-import { currentPosition } from '../../lib/location';
+import { currentPosition, lastKnownPosition, locateDevice } from '../../lib/location';
 import { buildMapItems, type MapItem } from '../../lib/mapModel';
+import { realtime, shouldPoll, useLiveReload } from '../../lib/realtime';
 import { useSession } from '../../lib/session';
 import { CATEGORIES, DEFAULT_CENTER, JOIN_STATES, colors } from '../../lib/theme';
 import type { Feed, FriendLocation, LatLng } from '../../lib/types';
 
-// Refresh the map every 20 s.
-const POLL_MS = 20_000;
+// Without live updates (stream down), refresh the map every 60 s while the app is on screen.
+// Each refresh costs Firestore reads, and the Spark plan allows 50,000 reads per day.
+const POLL_MS = 60_000;
+// With live updates, still refresh every 5 min: catches activities that end with time
+// and friends' live locations, which the stream does not announce.
+const LIVE_SAFETY_MS = 5 * 60_000;
 
 // Map Home screen.
 export default function MapHome() {
-  const { me, refreshMe } = useSession();
+  const { me, refreshMe, status } = useSession();
   const [mode, setMode] = useState<'friends' | 'explore'>('friends');
   const [category, setCategory] = useState<string | undefined>();
   const [view, setView] = useState<'map' | 'list'>('map');
@@ -31,26 +36,59 @@ export default function MapHome() {
   const [error, setError] = useState<string | null>(null);
   // Fit the map once per mode/category, not on every poll.
   const [fitKey, setFitKey] = useState<string | null>(null);
+  // My position, sent with the feed for distances (even with sharing OFF; not saved).
+  // A ref, so a new position does not reload the feed by itself.
+  const origin = useRef<LatLng | null>(null);
+  // When the screen opened, to time the first feed (NFR-01).
+  const openedAt = useRef(Date.now());
+  const timed = useRef(false);
+  // When the last refresh finished (for the 5-minute safety refresh).
+  const loadedAt = useRef(0);
 
   // Loads the feed and friend locations.
   const load = useCallback(async () => {
+    // Wait until the saved login is restored.
+    if (status !== 'signedIn') return;
     try {
-      const [f, locs] = await Promise.all([api.feed(mode, { category }), api.friendLocations()]);
+      const [f, locs] = await Promise.all([api.feed(mode, { category, ...(origin.current ?? {}) }), api.friendLocations()]);
       setFeed(f);
       setFriends(locs);
       setError(null);
       setFitKey(`${mode}-${category ?? 'all'}`);
+      loadedAt.current = Date.now();
+      // Dev builds only: log how long the first activities took to arrive.
+      if (__DEV__ && !timed.current) {
+        timed.current = true;
+        console.log(`[perf] first feed: ${Date.now() - openedAt.current} ms, ${f.activities.length} activities`);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [mode, category]);
+  }, [mode, category, status]);
+  // One refresh at a time; hints that arrive during a refresh cause one more, never overlapping requests.
+  // Reload on a live hint (activity, friendship, block, privacy...), one load at a time.
+  const refresh = useLiveReload(load, (e) => e.feed || e.activities.length > 0);
 
   // Load when the screen is shown, then poll.
   useFocusEffect(useCallback(() => {
-    load();
-    const timer = setInterval(load, POLL_MS);
-    return () => clearInterval(timer);
-  }, [load]));
+    let active = true;
+    (async () => {
+      // Use the last known position (fast). If there is none, ask the GPS in the
+      // background; the next refresh uses it. No permission prompt here.
+      if (!origin.current) {
+        origin.current = await lastKnownPosition();
+        if (!origin.current) currentPosition().then((p) => { if (p) origin.current = p; });
+      }
+      if (active) refresh();
+    })();
+    // Skip refreshes while the app (or browser tab) is in the background.
+    // Poll every 60 s only when live updates are not connected (fallback).
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      if (shouldPoll({ connected: realtime.isConnected(), lastLoadedAt: loadedAt.current, now: Date.now(), safetyMs: LIVE_SAFETY_MS })) refresh();
+    }, POLL_MS);
+    return () => { active = false; clearInterval(timer); };
+  }, [refresh]));
 
   // Markers built from the feed.
   const items = useMemo(
@@ -63,11 +101,22 @@ export default function MapHome() {
   // Switch Friends/Explore and close the sheet.
   const switchMode = (m: 'friends' | 'explore') => { setMode(m); setSelectedKey(null); };
 
-  // Center on my location; upload it if sharing is on.
+  // Center on my location (asks for permission the first time); upload it if sharing is on.
   const locateMe = async () => {
-    const p = await currentPosition();
-    if (!p) { setError('Device location unavailable - permission denied or not supported. Showing the default area.'); return; }
+    const result = await locateDevice();
+    if (!('position' in result)) {
+      if (Platform.OS === 'web') { setError(result.problem); return; }
+      // On a phone: say why, with a shortcut to Settings when only Settings can fix it.
+      Alert.alert('Location unavailable', `${result.problem} The map shows the default area until then.`, result.openSettings
+        ? [{ text: 'Not now', style: 'cancel' }, { text: 'Open Settings', onPress: () => { Linking.openSettings().catch(() => {}); } }]
+        : [{ text: 'OK' }]);
+      return;
+    }
+    const p = result.position;
+    setError(null);
     setCenter(p);
+    origin.current = p;
+    refresh();
     if (me?.privacy.locationSharingEnabled) { await api.updateLocation(p).catch(() => {}); refreshMe(); }
   };
 
@@ -146,7 +195,7 @@ export default function MapHome() {
 
       <View style={{ position: 'absolute', left: 14, right: 14, bottom: 16 }} pointerEvents="box-none">
         {view === 'map' && selected?.kind === 'host' ? (
-          <HostSheet host={selected} onClose={() => setSelectedKey(null)} onChanged={load} />
+          <HostSheet host={selected} onClose={() => setSelectedKey(null)} onChanged={refresh} />
         ) : null}
         {view === 'map' && selected?.kind === 'presence' ? <PresenceSheet item={selected} onClose={() => setSelectedKey(null)} /> : null}
         {!selected || view === 'list' ? (

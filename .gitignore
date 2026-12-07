@@ -1,13 +1,29 @@
 # .gitignore
 # Files Git should not track.
+
+# Dependencies and build output
 node_modules/
-.env
-.env.local
-serviceAccount*.json
 .expo/
 dist/
 web-build/
-*.log
 
-# Expo template license (not this project's)
-mobile/LICENSE
+# Local settings and secrets
+.env
+.env.local
+serviceAccount*.json
+
+# Logs, caches and temporary files
+*.log
+*.tmp
+*.bak
+coverage/
+.DS_Store
+Thumbs.db
+
+# Personal editor and assistant settings
+.vscode/
+.idea/
+.claude/
+CLAUDE.md
+AGENTS.md
+

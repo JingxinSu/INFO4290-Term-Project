@@ -1,19 +1,21 @@
 // mobile/src/app/(tabs)/activities.tsx
 // My Activities: what I created and joined.
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { router } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { ActivityCard } from '../../components/ActivityCard';
 import { Button, Chip, Empty, ErrorText, Loading, Screen, Title } from '../../components/ui';
 import { api } from '../../lib/api';
+import { useLiveReload } from '../../lib/realtime';
 import { useAsync } from '../../lib/session';
 
 // My Activities screen.
 export default function MyActivities() {
-  const { data, error, loading, reload } = useAsync(() => api.myActivities(), []);
+  // Reloads each time the tab is shown.
+  const { data, error, loading, reload } = useAsync(() => api.myActivities(), [], { onFocus: true });
+  // Live hint (joins, requests, changes): reload, one request at a time.
+  useLiveReload(reload, (e) => e.feed || e.activities.length > 0);
   const [tab, setTab] = useState<'created' | 'joined'>('created');
-  // Reload when the tab is shown.
-  useFocusEffect(useCallback(() => { reload(); }, [reload]));
   // Activities for the selected tab.
   const list = data ? data[tab] : [];
 

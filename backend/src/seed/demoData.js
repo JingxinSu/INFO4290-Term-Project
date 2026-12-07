@@ -51,6 +51,7 @@ const P = {
 
 // Demo times are relative to now.
 const hoursFromNow = (h) => new Date(Date.now() + h * 3_600_000).toISOString();
+// Time m minutes ago.
 const minutesAgo = (m) => new Date(Date.now() - m * 60_000).toISOString();
 
 // Known places, used for labels like "Working out - 45m".

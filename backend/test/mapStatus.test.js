@@ -7,7 +7,7 @@ import { ids, startTestServer } from './helpers.js';
 // A fresh seeded server for each test.
 let t;
 beforeEach(async () => { if (t) await t.close(); t = await startTestServer(); });
-after(() => t.close());
+after(() => t?.close());
 
 // Finds one activity in a feed response.
 const find = (res, id) => res.body.activities.find((a) => a.id === id);
