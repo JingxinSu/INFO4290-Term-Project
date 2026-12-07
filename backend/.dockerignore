@@ -1,0 +1,6 @@
+# backend/.dockerignore
+# Files left out of the Docker image.
+node_modules
+.env
+serviceAccount*.json
+test

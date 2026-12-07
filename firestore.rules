@@ -1,0 +1,68 @@
+rules_version = '2';
+// firestore.rules - Orby Firestore Security Rules.
+// Principle: the mobile app is untrusted. Discovery filtering, friend counts,
+// join/leave transactions, reports and moderation all go through the backend
+// (Admin SDK bypasses these rules). Clients only get narrow direct reads.
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // Public profile: any signed-in user may read nickname/avatar/interests.
+    // Writes go through the API so `restricted` cannot be self-cleared.
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // Email, availability, Open to New People, sharing flags: owner read only.
+    match /privateProfiles/{uid} {
+      allow read: if isSelf(uid);
+      allow write: if false;
+    }
+
+    // Live location: never readable directly, only via /api/friends/locations.
+    match /locations/{uid} {
+      allow read, write: if false;
+    }
+
+    match /locationShares/{id} {
+      allow read: if signedIn() && (resource.data.ownerId == request.auth.uid || resource.data.viewerId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /friendRequests/{id} {
+      allow read: if signedIn() && (resource.data.fromUid == request.auth.uid || resource.data.toUid == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /friendships/{id} {
+      allow read: if signedIn() && request.auth.uid in resource.data.users;
+      allow write: if false;
+    }
+
+    // Activities: the owner may read their own directly. Everything else
+    // (friends/explore feeds, details) is authorized by the backend because the
+    // two-way 5-friend rule cannot be expressed safely in rules.
+    match /activities/{id} {
+      allow read: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /activityPrivate/{id} {
+      allow read: if signedIn() && resource.data.ownerId == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /participants/{id} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow write: if false;
+    }
+
+    // Safety and moderation data is never client-readable.
+    match /blocks/{id}      { allow read, write: if false; }
+    match /reports/{id}     { allow read, write: if false; }
+    match /adminRoles/{id}  { allow read, write: if false; }
+    match /audit/{id}       { allow read, write: if false; }
+  }
+}
