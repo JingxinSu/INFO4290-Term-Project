@@ -174,8 +174,9 @@ computer's firewall allows incoming connections on port 4000.
 
 ## Application Modes
 
-**Cloud Firebase is the default runtime of the app.** The other two modes are for development,
-testing and an offline backup, and are only used through their own commands.
+**Cloud Firebase is the default when using `npm start`. Use Local Demo mode
+for the final presentation and instructor review. The Firebase Emulator
+is for local testing.
 
 | | Cloud Firebase (default) | Firebase Emulator | Memory Store |
 |---|---|---|---|
