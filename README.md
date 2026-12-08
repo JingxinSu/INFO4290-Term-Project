@@ -6,6 +6,51 @@ new people once they have built a small circle of friends.
 
 INFO 4290 Capstone Project, Group 11.
 
+## Quick Start: Local Demo (No Firebase Required)
+
+Use this mode for the final presentation or to try Orby on your own computer.
+You need Node.js 22.18 or later and npm. No Firebase account, credentials, or
+`.env` files are required. Internet access is needed to install dependencies
+and load the web map.
+
+### 1. Start the backend
+
+Open a terminal in the project root:
+
+```bash
+cd backend
+npm ci
+npm run start:demo
+```
+
+Leave this terminal running. The backend runs at `http://localhost:4000`.
+
+### 2. Start the web app
+
+Open a second terminal in the project root:
+
+```bash
+cd mobile
+npm ci
+npm run start:demo -- --web
+```
+
+If the browser does not open automatically, open the URL shown by Expo.
+After the first setup, you can skip `npm ci` unless the dependencies change.
+
+### 3. Try the demo
+
+Select **Maya** on the login screen. No password is needed.
+Open **Explore**, select **Sunset walk**, then try **Join** and **Leave**
+to see the participant count change. Sign out and select **Leo** to see
+Explore locked at four of the five required friends.
+
+The demo uses sample data stored in memory. Restarting the backend resets
+the data. If the app cannot connect, make sure both terminals are running
+in demo mode.
+
+For real sign-in and persistent data, see [Firebase Mode](#firebase-mode).
+
 ## Core Features
 
 - **Map-based discovery** with two modes: **Friends** (friends' activities and live locations)
@@ -57,7 +102,11 @@ orby/
   docs/               Project documentation
 ```
 
-## Getting Started
+## Firebase Mode
+
+This mode uses Firebase Authentication for email and password sign-in and Cloud Firestore
+to keep data after the backend restarts. The Express backend still runs on your computer.
+Firebase access is required for this mode only.
 
 ### Requirements
 
@@ -70,9 +119,9 @@ orby/
 
 ```bash
 cd backend
-npm install
+npm ci
 cd ../mobile
-npm install
+npm ci
 ```
 
 ### 2. Configure
@@ -130,7 +179,7 @@ testing and an offline backup, and are only used through their own commands.
 
 | | Cloud Firebase (default) | Firebase Emulator | Memory Store |
 |---|---|---|---|
-| Purpose | Normal use and the final demo | Local testing with Firebase | Offline development and backup |
+| Purpose | Email sign-in and persistent data | Local testing with Firebase | Final presentation and instructor review |
 | Backend command | `npm start` | `npm run start:emulator` | `npm run start:demo` |
 | App command | `npm start` | `npm start` (with `EXPO_PUBLIC_FIREBASE_AUTH_EMULATOR` set) | `npm run start:demo` |
 | Data | Cloud Firestore | Local emulator, cleared when it stops | In memory, reset on restart |
