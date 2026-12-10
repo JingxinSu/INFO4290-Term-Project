@@ -25,7 +25,7 @@ npm run start:demo
 
 Leave this terminal running. The backend runs at `http://localhost:4000`.
 
-### 2. Start the web app
+### 2. Option A:Start the web app
 
 Open a second terminal in the project root:
 
@@ -38,7 +38,47 @@ npm run start:demo -- --web
 If the browser does not open automatically, open the URL shown by Expo.
 After the first setup, you can skip `npm ci` unless the dependencies change.
 
-### 3. Try the demo
+### 3. Option B: Start the mobile app
+
+Install Expo Go on your iPhone or Android phone
+and create a free Expo account at https://expo.dev.
+
+Make sure your phone and computer are connected
+to the same Wi-Fi network.
+
+Keep the backend running. Open a second terminal
+in the project root:
+
+```bash
+cd mobile
+npm ci
+npx expo login
+npm run start:demo
+```
+
+Log in to Expo Go on your phone using the same
+Expo account as the Expo CLI on your computer.
+
+Scan the QR code shown in the terminal:
+
+- **iOS:** use the Camera app.
+- **Android:** use the Expo Go app.
+
+The app connects to the backend using the
+computer's LAN IP address on port 4000.
+
+If the app cannot connect, check that:
+
+- Both devices are on the same Wi-Fi network.
+- Expo Go and Expo CLI use the same Expo account.
+- The backend is running in Local Demo mode.
+- The firewall allows incoming connections on port 4000.
+
+After the first setup, you can skip `npm ci` unless
+the dependencies change. You do not need to log in
+again if your Expo session is still active.
+
+### 4. Try the demo
 
 Select **Maya** on the login screen. No password is needed.
 Open **Explore**, select **Sunset walk**, then try **Join** and **Leave**
